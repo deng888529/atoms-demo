@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atoms · AI 应用构建器</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">✦</div>
+        <div class="brand-name">Atoms</div>
+        <span class="brand-tag">Demo</span>
+      </div>
+      <button class="btn-new" id="btnNew">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+        新建应用
+      </button>
+      <div class="side-label">我的应用</div>
+      <div class="project-list" id="projectList"></div>
+      <div class="side-footer">
+        <div class="llm-status" id="llmStatus"><span class="dot"></span><span class="txt">检查中…</span></div>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main" id="main">
+      <!-- Welcome -->
+      <section class="welcome" id="welcome">
+        <div class="welcome-inner">
+          <div class="welcome-badge">✦ Atoms Demo</div>
+          <h1>你想构建什么？</h1>
+          <p class="welcome-sub">用一句话描述你的想法，Atoms 会为你写代码、生成可交互的应用，并自动持久化数据。</p>
+          <div class="ideas" id="ideas">
+            <button class="idea" data-prompt="做一个极简待办清单应用：可以添加、勾选完成、删除、筛选全部/未完成/已完成，并显示剩余数量">
+              <span class="idea-emoji">✅</span>
+              <span class="idea-title">待办清单</span>
+              <span class="idea-desc">添加、完成、筛选、统计</span>
+            </button>
+            <button class="idea" data-prompt="做一个个人记账本：记录收入/支出（金额、分类、备注、日期），展示本月收支汇总和最近记录，支持删除">
+              <span class="idea-emoji">💰</span>
+              <span class="idea-title">个人记账本</span>
+              <span class="idea-desc">收支记录与月度汇总</span>
+            </button>
+            <button class="idea" data-prompt="做一个倒计时纪念日应用：可以新建纪念日（名称+目标日期），显示距今天数/倒计时，支持置顶和删除">
+              <span class="idea-emoji">⏳</span>
+              <span class="idea-title">纪念日倒计时</span>
+              <span class="idea-desc">重要日子一目了然</span>
+            </button>
+            <button class="idea" data-prompt="做一个 Markdown 笔记应用：左侧笔记列表，右侧编辑区实时预览 Markdown，支持新建、编辑、删除，自动保存">
+              <span class="idea-emoji">📝</span>
+              <span class="idea-title">Markdown 笔记</span>
+              <span class="idea-desc">列表 + 实时预览</span>
+            </button>
+          </div>
+        </div>
+        <div class="composer-wrap welcome-composer">
+          <div class="composer" id="welcomeComposer">
+            <textarea id="welcomeInput" rows="1" placeholder="例如：帮我做一个番茄钟，可以设置专注时长，记录完成的番茄数…"></textarea>
+            <button class="send-btn" id="welcomeSend" title="发送">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            </button>
+          </div>
+          <div class="composer-hint">Enter 发送 · Shift + Enter 换行</div>
+        </div>
+      </section>
+
+      <!-- Workspace -->
+      <section class="workspace hidden" id="workspace">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="icon-btn mobile-only" id="btnToggleSidebar" title="应用列表">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+            <div class="proj-title-wrap">
+              <h2 class="proj-title" id="projTitle" title="点击重命名">未命名应用</h2>
+              <span class="proj-meta" id="projMeta"></span>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <div class="tabs" id="viewTabs">
+              <button class="tab active" data-view="preview">预览</button>
+              <button class="tab" data-view="code">代码</button>
+              <button class="tab" data-view="data">数据</button>
+              <button class="tab" data-view="history">历史</button>
+              <button class="tab" data-view="console">控制台<span class="tab-badge hidden" id="consoleBadge">0</span></button>
+            </div>
+            <select class="model-select" id="modelSelect" title="选择模型"></select>
+            <button class="btn-sm publish-btn" id="btnPublish" title="发布应用，获得公开访问链接">发布</button>
+            <div class="device-toggle" id="deviceToggle" title="切换预览设备">
+              <button class="active" data-device="desktop" title="桌面">
+                <svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+              <button data-device="mobile" title="手机">
+                <svg viewBox="0 0 24 24" width="16" height="16"><rect x="7" y="2.5" width="10" height="19" rx="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M11 18.5h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+            <button class="icon-btn" id="btnOpenNew" title="新标签页打开">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            </button>
+            <button class="icon-btn" id="btnReload" title="刷新预览">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            </button>
+            <button class="icon-btn" id="btnExport" title="导出当前应用为 HTML">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="panes">
+          <!-- Chat pane -->
+          <div class="chat-pane" id="chatPane">
+            <div class="chat-scroll" id="chatScroll"></div>
+            <div class="composer-wrap">
+              <div class="queue-bar hidden" id="queueBar"></div>
+              <div class="attach-chips hidden" id="attachChips"></div>
+              <div class="composer">
+                <button class="attach-btn" id="chatAttach" title="添加附件（文本或图片）">
+                  <svg viewBox="0 0 24 24" width="17" height="17"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 0 1 4.8 4.8l-9.1 9.1a1.8 1.8 0 0 1-2.6-2.6l8.4-8.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+                </button>
+                <input type="file" id="chatFile" multiple hidden accept="image/*,text/*,.md,.txt,.json,.csv,.html,.css,.js">
+                <textarea id="chatInput" rows="1" placeholder="继续描述修改需求，例如：加一个按优先级排序的功能…"></textarea>
+                <button class="send-btn" id="chatSend" title="发送">
+                  <svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+                </button>
+                <button class="stop-btn hidden" id="chatStop" title="停止生成">
+                  <svg viewBox="0 0 24 24" width="14" height="14"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Preview / code / data / history pane -->
+          <div class="stage-pane">
+            <div class="view view-preview active" id="view-preview">
+              <div class="preview-toolbar">
+                <button class="btn-sm design-toggle" id="btnDesign" title="设计模式：在预览中点击任意元素，直接描述修改">
+                  <svg viewBox="0 0 24 24" width="13" height="13"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20zM14 6l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+                  设计模式
+                </button>
+                <div class="design-selection hidden" id="designSelection"></div>
+              </div>
+              <div class="device-frame" id="deviceFrame">
+                <iframe id="previewFrame" title="应用预览" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"></iframe>
+              </div>
+              <div class="preview-toast hidden" id="previewToast"></div>
+            </div>
+            <div class="view view-code" id="view-code">
+              <div class="code-layout">
+                <div class="code-side">
+                  <div class="code-search-wrap">
+                    <input id="codeSearch" class="code-search" type="search" placeholder="搜索文件 / 内容…" autocomplete="off">
+                  </div>
+                  <div class="file-tree" id="fileTree"></div>
+                </div>
+                <pre class="code-view" id="codeView"></pre>
+              </div>
+            </div>
+            <div class="view view-data" id="view-data">
+              <div class="data-view" id="dataView"></div>
+            </div>
+            <div class="view view-history" id="view-history">
+              <div class="history-view" id="historyView"></div>
+            </div>
+            <div class="view view-console" id="view-console">
+              <div class="console-view" id="consoleView"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-overlay hidden" id="publishModal">
+    <div class="modal" role="dialog" aria-label="发布应用">
+      <div class="modal-head">
+        <h3>发布应用</h3>
+        <button class="icon-btn" id="publishClose" title="关闭">✕</button>
+      </div>
+      <div class="modal-body" id="publishBody"></div>
+    </div>
+  </div>
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
