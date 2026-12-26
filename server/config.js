@@ -20,9 +20,9 @@ export function loadEnvFile(file = '.env') {
 }
 
 export function getConfig() {
-  const baseUrl = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+  const baseUrl = (process.env.ANTHROPIC_BASE_URL || 'https://open.bigmodel.cn/api/anthropic').replace(/\/+$/, '');
   const apiKey = process.env.ANTHROPIC_API_KEY || '';
-  const model = process.env.ATOMS_MODEL || 'claude-sonnet-5-5';
+  const model = process.env.ATOMS_MODEL || 'glm-4-flash';
   const models = (process.env.ATOMS_MODELS || model)
     .split(',')
     .map((s) => s.trim())
