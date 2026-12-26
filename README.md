@@ -53,7 +53,7 @@ npm start
 |------|:---:|------|------|
 | `ANTHROPIC_API_KEY` | ✅ | – | 模型 API Key（未配置时界面会提示，聊天接口返回 503） |
 | `ANTHROPIC_BASE_URL` | | `https://open.bigmodel.cn/api/anthropic` | Anthropic Messages 兼容端点（默认智谱 GLM） |
-| `ATOMS_MODEL` | | `glm-4-flash` | 默认使用的模型（需支持 tool use，智谱免费 Flash 系列） |
+| `ATOMS_MODEL` | | `glm-4.5-flash` | 默认使用的模型（需支持 tool use，智谱免费 Flash 系列） |
 | `ATOMS_MODELS` | | 同 `ATOMS_MODEL` | 可选模型列表（逗号分隔），供顶部模型下拉切换 |
 | `ANTHROPIC_CUSTOM_HEADERS` | | – | 额外请求头，每行 `Name: value`（兼容代理网关时用） |
 | `PORT` | | `3000` | HTTP 端口 |
