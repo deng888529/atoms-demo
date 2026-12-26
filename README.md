@@ -5,8 +5,6 @@
 > 本项目是为 ROOT 全栈岗位笔试完成的 **Atoms Demo**：一个类似 [atoms.dev](https://atoms.dev/) 的「智能体驱动应用生成」平台原型。
 > 零第三方依赖，仅需 Node.js ≥ 22.5（内置 `node:sqlite`）。
 
-**🌐 在线体验**：https://atoms-demo-jye1.onrender.com/ （Render 免费实例，闲置后会休眠，首次访问冷启动约 30–60 秒；重启后 SQLite 数据会重置）
-
 ## ✨ 核心能力
 
 | 能力 | 说明 |
