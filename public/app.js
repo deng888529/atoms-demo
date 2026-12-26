@@ -25,7 +25,12 @@ const state = {
 };
 
 async function api(path, options = {}) {
-  const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...options });
+  let res;
+  try {
+    res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...options });
+  } catch {
+    throw new Error('网络连接失败，请稍后重试');
+  }
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error || `请求失败 (${res.status})`);
   return body?.data;
@@ -73,9 +78,8 @@ function timeLabel(ts) {
 
 /* ---------- Init ---------- */
 async function init() {
-  checkHealth();
-  await refreshProjects();
-
+  // Bind all handlers synchronously first, so a slow/failed first API call (e.g. cold start)
+  // can never leave buttons like 「新建应用」 without listeners.
   $('#btnNew').addEventListener('click', () => { state.project = null; renderAll(); });
   $('#btnToggleSidebar').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
 
@@ -122,6 +126,24 @@ async function init() {
       pushConsoleLog(d.level || 'error', d.message);
     }
   });
+
+  // Network calls last: UI is already interactive even if the server is still waking up.
+  checkHealth();
+  loadProjectsWithRetry();
+}
+
+async function loadProjectsWithRetry(attempt = 0) {
+  try {
+    await refreshProjects();
+  } catch (err) {
+    if (attempt < 3) {
+      toast(`加载应用列表失败，正在重试…（${err.message}）`, 1800);
+      setTimeout(() => loadProjectsWithRetry(attempt + 1), 1500 * (attempt + 1));
+    } else {
+      toast(`加载应用列表失败：${err.message}，请刷新页面重试`, 4000);
+      renderProjectList();
+    }
+  }
 }
 
 async function checkHealth() {
