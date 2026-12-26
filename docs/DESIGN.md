@@ -22,7 +22,7 @@
 | 数据 API 双入口 | `/api/app/:id/data` + `/api/projects/:id/data` | 前者给生成应用用，后者给 host 的「数据浏览器」用，同一套 `handleAppData` 逻辑 |
 | 版本回滚 | 每次修改前**自动**快照 + 手动存档 | 生成式修改可能改坏，自动存档让用户永远能回到上一版，是 AI 编程产品的重要安全网 |
 | 预览安全 | 路径穿越校验（拒绝 `..` / 绝对路径）、`normalizePath` | 生成代码不可信，文件与预览层都做了边界检查 |
-| 模型调用 | `fetch` 直连 Messages API | 兼容 `api.anthropic.com` 及任意 Anthropic 兼容代理（自动兼容 SSE/JSON 两种响应格式）；`.env` 可配 `BASE_URL/KEY/MODEL/CUSTOM_HEADERS` |
+| 模型调用 | `fetch` 直连 Messages API | 默认接入智谱 GLM 免费模型（Anthropic 兼容端点 `open.bigmodel.cn/api/anthropic`），也兼容 `api.anthropic.com` 及任意 Anthropic 兼容代理（自动兼容 SSE/JSON 两种响应格式）；`.env` 可配 `BASE_URL/KEY/MODEL/CUSTOM_HEADERS` |
 
 ### 关键设计：为什么让模型写静态单页，而不是生成 React 工程？
 
@@ -64,7 +64,7 @@
 - 模型上下文只带「历史对话文本 + 当前文件列表」，不把完整文件内容放进 system prompt（迭代由 `read_file` 按需读取）；超长对话可能丢早期细节
 - 设计模式基于 DOM 点选 + 文本指令（非可视化属性面板 / 拖拽排版）
 - 发布为静态快照，不支持自定义域名、回滚发布历史
-- 未接入 Atoms 平台本身，节省 70 美元额度；模型能力来自可配置的 Anthropic 兼容端点
+- 未接入 Atoms 平台本身；默认使用智谱 GLM 免费模型（Anthropic 兼容端点），也可通过 `.env` 切换为任意 Anthropic 兼容模型
 
 ## 4. 如果继续投入时间：扩展方向与优先级
 
