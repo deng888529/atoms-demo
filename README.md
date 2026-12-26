@@ -32,9 +32,10 @@
 # 1. 环境：Node.js >= 22.5（无需 npm install，零依赖）
 node -v
 
-# 2. 配置模型（复用任意 Anthropic Messages API 兼容端点）
+# 2. 配置模型（默认使用智谱 GLM 免费模型，Anthropic 协议兼容）
 cp .env.example .env
-# 编辑 .env，填入 ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY / ATOMS_MODEL
+# 编辑 .env，填入智谱 API Key（https://open.bigmodel.cn 控制台 -> API Keys）
+# 也支持任意其他 Anthropic Messages API 兼容端点
 
 # 3. 启动
 npm start
@@ -43,13 +44,16 @@ npm start
 
 打开 http://localhost:3000 ，点击一个示例灵感或输入想法，等待 Agent 生成即可。
 
+> 提示：系统环境变量优先于 `.env`。如果本机 shell 里已设置过 `ANTHROPIC_*`，启动时请用
+> `env -u ANTHROPIC_BASE_URL -u ANTHROPIC_API_KEY -u ANTHROPIC_CUSTOM_HEADERS npm start` 以确保使用 `.env` 中的配置。
+
 ### 环境变量
 
 | 变量 | 必填 | 默认 | 说明 |
 |------|:---:|------|------|
 | `ANTHROPIC_API_KEY` | ✅ | – | 模型 API Key（未配置时界面会提示，聊天接口返回 503） |
-| `ANTHROPIC_BASE_URL` | | `https://api.anthropic.com` | Anthropic Messages 兼容端点 |
-| `ATOMS_MODEL` | | `claude-sonnet-5-5` | 默认使用的模型（需支持 tool use） |
+| `ANTHROPIC_BASE_URL` | | `https://open.bigmodel.cn/api/anthropic` | Anthropic Messages 兼容端点（默认智谱 GLM） |
+| `ATOMS_MODEL` | | `glm-4-flash` | 默认使用的模型（需支持 tool use，智谱免费 Flash 系列） |
 | `ATOMS_MODELS` | | 同 `ATOMS_MODEL` | 可选模型列表（逗号分隔），供顶部模型下拉切换 |
 | `ANTHROPIC_CUSTOM_HEADERS` | | – | 额外请求头，每行 `Name: value`（兼容代理网关时用） |
 | `PORT` | | `3000` | HTTP 端口 |
