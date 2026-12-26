@@ -5,6 +5,8 @@
 > 本项目是为 ROOT 全栈岗位笔试完成的 **Atoms Demo**：一个类似 [atoms.dev](https://atoms.dev/) 的「智能体驱动应用生成」平台原型。
 > 零第三方依赖，仅需 Node.js ≥ 22.5（内置 `node:sqlite`）。
 
+**🌐 在线体验**：https://atoms-demo-jye1.onrender.com/ （Render 免费实例，闲置后会休眠，首次访问冷启动约 30–60 秒；重启后 SQLite 数据会重置）
+
 ## ✨ 核心能力
 
 | 能力 | 说明 |
@@ -59,12 +61,6 @@ npm start
 | `PORT` | | `3000` | HTTP 端口 |
 | `ATOMS_DATA_DIR` | | `./data` | SQLite 数据目录 |
 | `ATOMS_MAX_ITERATIONS` | | `18` | 单轮对话最大工具循环步数 |
-
-## ☁️ 部署上线
-
-仓库已包含 `Dockerfile` 与 `render.yaml`，可直接部署到 Render 免费 Web Service 或 Hugging Face Spaces（Docker）。详细步骤见 [docs/DEPLOY.md](docs/DEPLOY.md)。
-
-云端只需配置环境变量：`ANTHROPIC_API_KEY`（智谱 Key）、`ANTHROPIC_BASE_URL`、`ATOMS_MODEL`，不要把 Key 写进仓库。
 
 ## 🧪 测试
 
