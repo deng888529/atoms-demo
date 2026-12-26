@@ -60,6 +60,12 @@ npm start
 | `ATOMS_DATA_DIR` | | `./data` | SQLite 数据目录 |
 | `ATOMS_MAX_ITERATIONS` | | `18` | 单轮对话最大工具循环步数 |
 
+## ☁️ 部署上线
+
+仓库已包含 `Dockerfile` 与 `render.yaml`，可直接部署到 Render 免费 Web Service 或 Hugging Face Spaces（Docker）。详细步骤见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+
+云端只需配置环境变量：`ANTHROPIC_API_KEY`（智谱 Key）、`ANTHROPIC_BASE_URL`、`ATOMS_MODEL`，不要把 Key 写进仓库。
+
 ## 🧪 测试
 
 ```bash
