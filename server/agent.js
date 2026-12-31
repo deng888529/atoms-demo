@@ -1,4 +1,4 @@
-import { callModel } from './llm.js';
+import { callModel, ModelError } from './llm.js';
 import { normalizePath } from './db.js';
 
 const MAX_FILE_BYTES = 200_000;
@@ -37,10 +37,17 @@ Rules:
 - No placeholder "TODO" or fake buttons. Every visible control must do something.
 - Use \`<!DOCTYPE html>\`, \`<meta charset="utf-8">\`, \`<meta name="viewport" content="width=device-width, initial-scale=1">\`, and give the page a fitting \`<title>\`.
 
+# Optional backend logic (isolated server-side sandbox)
+- Most apps only need the frontend. If the user explicitly needs server-side logic (validation rules, aggregation, complex business logic, shared state computed on the server), add a \`server.js\` file in addition to the frontend.
+- \`server.js\` must define a plain async function: \`async function handle(req, env) { ... return somethingJsonSerializable; }\`. No import/export/require, no network, no filesystem, no Node APIs — it runs in an isolated child process (3s timeout, 128MB memory limit).
+- \`req\` is \`{ method: 'POST', action: string, payload: any }\`. \`env.data\` has the same API as \`window.atomsData\` (\`list/get/create/update/remove\`, all return Promises) and works on the SAME persistent data store, so changes are saved automatically. \`env.log(...)\` writes to the sandbox logs.
+- The frontend calls it with \`await window.atomsBackend.call('actionName', payloadObject)\` which resolves to whatever \`handle\` returned. Wrap in try/catch.
+- Never put secrets or long-running loops in \`server.js\`.
+
 # Workflow
 1. Understand the request. If it is a new app, call \`set_project_name\` with a short title, then write all files with \`write_files\`.
 2. If it is a change request, use \`read_file\` / \`list_files\` first, then \`write_files\` (full content) or \`edit_file\` (small targeted replacement).
-3. After writing files, briefly summarize in the user's language what you built and how to use it (2–4 sentences, no code dumps). Do not claim things you did not implement.
+3. IMPORTANT: You MUST create the app by calling tools (set_project_name + write_files) — never reply with code blocks in chat. After writing files, briefly summarize in the user's language what you built and how to use it (2–4 sentences, no code dumps). Do not claim things you did not implement.
 4. Never ask clarifying questions before building — make sensible assumptions and build a complete first version. The user can refine afterwards.
 
 # Tool usage rules
@@ -234,31 +241,89 @@ export async function runAgentTurn({ store, config, projectId, userMessage, atta
   messages.push({ role: 'user', content: buildUserContent(store, projectId, userMessage, attachmentIds) });
 
   const tools = buildTools();
-  const turnConfig = model ? { ...config, model } : config;
+  const primaryModel = model || config.model;
+  const fallbackModels = (config.fallbackModels || []).filter((m) => m && m !== primaryModel);
+  const turnTimeoutMs = config.turnTimeoutMs || 240_000;
+  const deadline = Date.now() + turnTimeoutMs;
   const usage = { input_tokens: 0, output_tokens: 0 };
   let finalText = '';
+  let usedModel = primaryModel;
+  let timedOut = false;
+  const hadFilesBefore = store.listFiles(projectId).length > 0;
 
   for (let step = 0; step < config.maxIterations; step++) {
     if (shouldStop()) break;
+    const remaining = deadline - Date.now();
+    if (remaining < 4000) { timedOut = true; break; }
     const fileCtx = buildFileContext(store, projectId);
     const system = [{ type: 'text', text: `${SYSTEM_PROMPT}\n\n# Current project state\n${fileCtx}`, cache_control: { type: 'ephemeral' } }];
 
     emit({ type: 'thinking', step: step + 1 });
-    const timeoutSignal = AbortSignal.timeout(180_000);
-    const callSignal = signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
-    let response;
-    try {
-      response = await callModel({
-        config: turnConfig,
-        system,
-        messages,
-        tools,
-        maxTokens: 16000,
-        signal: callSignal,
-      });
-    } catch (err) {
+
+    // Try the primary model first; on persistent rate-limit/timeout errors fall back to free backup models.
+    // If the model answers without calling any tool while the project is still empty, nudge it once
+    // with an explicit "call write_files" instruction before giving up.
+    const candidates = [primaryModel, ...fallbackModels];
+    let response = null;
+    let lastErr = null;
+    let nudged = false;
+    while (!response) {
+      for (let mi = 0; mi < candidates.length; mi++) {
+        const candidate = candidates[mi];
+        const left = Math.max(5000, deadline - Date.now());
+        try {
+          const resp = await callModel({
+            config: { ...config, model: candidate },
+            system,
+            messages,
+            tools,
+            maxTokens: 8192,
+            timeoutMs: Math.min(config.llmTimeoutMs || 60_000, left),
+            maxAttempts: config.llmMaxAttempts || 4,
+            signal,
+            onRetry: (info) => emit({ type: 'retry', attempt: info.attempt, maxAttempts: info.maxAttempts, delayMs: info.delayMs, code: info.code, message: info.message, model: candidate }),
+          });
+          const hasToolUse = (resp.content || []).some((c) => c.type === 'tool_use');
+          // A project with no files yet MUST get a tool call; free models sometimes answer with a
+          // code dump or an empty completion instead of calling write_files. Treat that as a failure
+          // and try the next (backup) model rather than saving an empty project.
+          if (!hasToolUse && store.listFiles(projectId).length === 0) {
+            throw new ModelError('模型没有调用工具写入文件', { code: 'no_files', retryable: true });
+          }
+          response = resp;
+          usedModel = candidate;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (signal?.aborted) break;
+          const canFallback = err?.retryable && mi < candidates.length - 1;
+          if (canFallback) {
+            emit({ type: 'model_fallback', from: candidate, to: candidates[mi + 1], code: err.code });
+            continue;
+          }
+          break;
+        }
+      }
+      if (response || signal?.aborted) break;
+      if (!nudged && lastErr?.code === 'no_files' && Date.now() < deadline - 15_000) {
+        nudged = true;
+        const nudge = '请立即调用 write_files 工具创建完整可运行的应用文件，不要在聊天中粘贴代码。';
+        const lastMsg = messages[messages.length - 1];
+        if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content)) lastMsg.content.push({ type: 'text', text: nudge });
+        else messages.push({ role: 'user', content: nudge });
+        emit({ type: 'thinking', step: step + 1 });
+        continue;
+      }
+      break;
+    }
+    if (!response) {
       if (signal?.aborted) break; // user cancelled mid-request
-      throw err;
+      // Turn budget exhausted or model still failing: keep whatever files were already written.
+      if (Date.now() >= deadline - 5000 || lastErr?.code === 'timeout') {
+        timedOut = true;
+        break;
+      }
+      throw lastErr || new Error('模型没有返回响应');
     }
 
     if (response.usage) {
@@ -302,8 +367,17 @@ export async function runAgentTurn({ store, config, projectId, userMessage, atta
     if (response.stop_reason === 'end_turn' && !toolUses.length) break;
   }
 
-  if (!finalText) finalText = '完成。';
-  return { text: finalText, usage };
+  const hasFiles = store.listFiles(projectId).length > 0;
+  if (!finalText) {
+    if (timedOut && (hasFiles || hadFilesBefore)) {
+      finalText = '模型响应较慢，本轮已达到时间上限。已生成/修改的文件都已保存，可以继续发送消息让我接着完成，或稍后重试。';
+    } else if (timedOut) {
+      finalText = '';
+    } else {
+      finalText = '完成。';
+    }
+  }
+  return { text: finalText, usage, model: usedModel, timedOut };
 }
 
 function summarizeInput(name, input = {}) {
