@@ -29,9 +29,11 @@ export function contentTypeFor(p) {
  */
 export function buildSdkScript(projectId) {
   const base = `/api/app/${encodeURIComponent(projectId)}/data`;
+  const backendBase = `/api/app/${encodeURIComponent(projectId)}/backend`;
   return `<script data-atoms-sdk>
 (function () {
   var BASE = ${JSON.stringify(base)};
+  var BACKEND = ${JSON.stringify(backendBase)};
   async function req(url, options) {
     var res = await fetch(url, Object.assign({ headers: { 'content-type': 'application/json' } }, options || {}));
     var body = await res.json().catch(function () { return null; });
@@ -49,6 +51,11 @@ export function buildSdkScript(projectId) {
     },
     remove: function (collection, id) {
       return req(BASE + '/' + encodeURIComponent(collection) + '/' + encodeURIComponent(id), { method: 'DELETE' });
+    }
+  };
+  window.atomsBackend = {
+    call: function (action, payload) {
+      return req(BACKEND + '/' + encodeURIComponent(action), { method: 'POST', body: JSON.stringify(payload === undefined ? null : payload) });
     }
   };
   function report(type, payload) {
