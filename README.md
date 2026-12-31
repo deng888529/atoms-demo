@@ -5,6 +5,8 @@
 > 本项目是为 ROOT 全栈岗位笔试完成的 **Atoms Demo**：一个类似 [atoms.dev](https://atoms.dev/) 的「智能体驱动应用生成」平台原型。
 > 零第三方依赖，仅需 Node.js ≥ 22.5（内置 `node:sqlite`）。
 
+**🌐 在线体验**：https://atoms-demo-jye1.onrender.com/ （Render 免费实例，闲置后会休眠，首次访问冷启动约 30–60 秒；重启后 SQLite 数据会重置）
+
 ## ✨ 核心能力
 
 | 能力 | 说明 |
@@ -25,6 +27,8 @@
 | 🧠 **模型选择 & 用量统计** | 顶部可切换模型（`ATOMS_MODELS` 配置），每条回复显示本次消耗的 input/output tokens |
 | 📦 **项目管理** | 侧边栏列出全部应用，支持重命名、删除、刷新页面后继续 |
 | ⏹️ **可中止生成** | 生成过程中可随时点停止按钮（会立即中止在途的模型请求） |
+| 🛡️ **限流 / 超时自动重试** | 模型 429 限流、5xx、网络或超时错误自动指数退避重试（遵循 Retry-After），主模型持续不可用时自动切换备用免费模型（`ATOMS_FALLBACK_MODELS`），SSE 心跳防止代理断连，界面实时显示重试/切换进度 |
+| 🧊 **后端执行沙箱** | 生成的应用可带 `server.js`（`async function handle(req, env)`），由**独立子进程 + node:vm** 执行：无 process/require/fs/网络、3 秒超时、128MB 内存上限；前端通过 `window.atomsBackend.call(action, payload)` 调用，`env.data` 与 `atomsData` 共享同一持久化数据；工作台「沙箱」页签可手动运行与查看日志 |
 
 ## 🚀 本地运行
 
@@ -59,6 +63,11 @@ npm start
 | `PORT` | | `3000` | HTTP 端口 |
 | `ATOMS_DATA_DIR` | | `./data` | SQLite 数据目录 |
 | `ATOMS_MAX_ITERATIONS` | | `18` | 单轮对话最大工具循环步数 |
+| `ATOMS_FALLBACK_MODELS` | | 智谱端点默认 `glm-4.5-flash,glm-4-flash-250414,glm-4.7-flash` | 主模型限流/不可用/未写文件时依次尝试的备用模型 |
+| `ATOMS_LLM_TIMEOUT_MS` | | `60000` | 单次模型请求超时（毫秒），超时按可重试处理 |
+| `ATOMS_LLM_MAX_ATTEMPTS` | | `4` | 单个模型的最大尝试次数（指数退避 1.5s/3s/6s…） |
+| `ATOMS_TURN_TIMEOUT_MS` | | `240000` | 单轮对话总时间预算；到时会保留已写入的文件并给出提示 |
+| `ATOMS_SANDBOX_TIMEOUT_MS` | | `3000` | 后端沙箱单次执行超时（毫秒） |
 
 ## 🧪 测试
 
@@ -66,7 +75,7 @@ npm start
 npm test
 ```
 
-覆盖 15 个用例：路径穿越防护、项目/消息/文件/快照生命周期、生成应用数据 CRUD 与项目隔离、工具调用（写入/编辑/唯一匹配校验/删除/改名）、预览 SDK 注入与绝对路径改写（含运行时错误上报）、HTTP 全链路 API（含无 Key 时 503、快照恢复、静态资源服务）、发布/更新/取消发布与访问统计、附件 CRUD 与校验、模型列表与项目模型设置。
+覆盖 23 个用例：路径穿越防护、项目/消息/文件/快照生命周期、生成应用数据 CRUD 与项目隔离、工具调用（写入/编辑/唯一匹配校验/删除/改名）、预览 SDK 注入与绝对路径改写（含运行时错误上报、atomsBackend）、HTTP 全链路 API（含无 Key 时 503、快照恢复、静态资源服务）、发布/更新/取消发布与访问统计、附件 CRUD 与校验、模型列表与项目模型设置、**后端沙箱**（env.data 读写落库、越权访问拦截、超时强杀、缺失 handler 处理）以及**模型重试/降级**（429 退避重试、401 不重试、主模型限流后切换备用模型并成功写文件）。
 
 ## 🏗️ 架构
 
@@ -83,6 +92,7 @@ Node 服务 (server/index.js, 仅 node:http + node:sqlite)
  │    └─ 工具集：set_project_name / write_files / edit_file / read_file / list_files / delete_file
  ├─ llm.js    Anthropic Messages API 客户端（fetch，兼容代理的 SSE/JSON 响应）
  ├─ preview.js 预览服务 + SDK 注入 + 绝对路径改写
+ ├─ sandbox.js / sandbox-runner.js 后端沙箱：独立子进程 + node:vm 执行生成的 server.js，无 fs/网络/process，超时强杀
  ├─ db.js    SQLite 存储：projects / messages / files / snapshots / app_data /
  │           publications / publish_visits / attachments
  └─ config.js .env 加载与配置
