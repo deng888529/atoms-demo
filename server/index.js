@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { loadEnvFile, getConfig } from './config.js';
 import { openStore } from './db.js';
 import { runAgentTurn } from './agent.js';
+import { friendlyModelError } from './llm.js';
+import { runProjectHandler } from './sandbox.js';
 import { contentTypeFor, injectSdk, fixAbsoluteUrls } from './preview.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -137,6 +139,24 @@ export function createApp({ config, store }) {
       return sendJson(res, 200, { data: file });
     }
 
+    // ---------- server-side sandbox (generated backend logic) ----------
+    m = pathname.match(/^\/api\/projects\/([\w-]+)\/sandbox\/run$/);
+    if (m && method === 'POST') {
+      const id = m[1];
+      if (!store.getProject(id)) return sendJson(res, 404, { error: 'project not found' });
+      const body = await readJson(req);
+      const action = String(body?.action || 'default').slice(0, 80);
+      const result = await runProjectHandler({
+        store,
+        projectId: id,
+        action,
+        payload: body?.payload === undefined ? null : body.payload,
+        timeoutMs: config.sandboxTimeoutMs || 3000,
+      });
+      if (result.noHandler) return sendJson(res, 400, { error: result.error });
+      return sendJson(res, 200, { data: result });
+    }
+
     // ---------- snapshots ----------
     m = pathname.match(/^\/api\/projects\/([\w-]+)\/snapshots$/);
     if (m) {
@@ -199,6 +219,26 @@ export function createApp({ config, store }) {
     m = pathname.match(/^\/s\/([\w-]+)(\/.*)?$/);
     if (m && method === 'GET') return servePublished(req, res, m[1], m[2] || '/');
 
+    // ---------- generated app backend (sandboxed server.js handler) ----------
+    m = pathname.match(/^\/api\/app\/([\w-]+)\/backend\/([^/]+)$/);
+    if (m && method === 'POST') {
+      const id = m[1];
+      if (!store.getProject(id)) return sendJson(res, 404, { error: 'app not found' });
+      const body = await readJson(req);
+      const action = decodeURIComponent(m[2]).slice(0, 80);
+      const result = await runProjectHandler({
+        store,
+        projectId: id,
+        action,
+        payload: body,
+        timeoutMs: config.sandboxTimeoutMs || 3000,
+      });
+      if (!result.ok) {
+        return sendJson(res, result.noHandler ? 404 : 400, { error: result.error, logs: result.logs || [] });
+      }
+      return sendJson(res, 200, { data: result.result ?? null, meta: { logs: result.logs || [], durationMs: result.durationMs } });
+    }
+
     // ---------- generated app data API (for generated apps) ----------
     m = pathname.match(/^\/api\/app\/([\w-]+)\/data\/([^/]+)(?:\/([^/]+))?$/);
     if (m) return handleAppData(req, res, m[1], decodeURIComponent(m[2]), m[3] ? decodeURIComponent(m[3]) : null, method);
@@ -230,6 +270,10 @@ export function createApp({ config, store }) {
     const send = (event) => {
       if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
+    // Heartbeat keeps proxies (Render/nginx) from closing long-running SSE connections.
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 15_000);
 
     const controller = new AbortController();
     activeTurns.set(projectId, { controller, cancelled: false });
@@ -266,18 +310,31 @@ export function createApp({ config, store }) {
         });
         const finalText = result.text;
         const usage = result.usage;
+        const usedModel = result.model || model || config.model;
         if (controller.signal.aborted) {
           store.addMessage(projectId, 'assistant', { kind: 'assistant', text: '（已停止生成）', steps, stopped: true });
           send({ type: 'stopped' });
+        } else if (!finalText && !store.listFiles(projectId).length) {
+          // Nothing was generated at all: treat as a failure so the user can retry cleanly.
+          throw Object.assign(new Error('模型没有生成任何文件，请再试一次'), { code: 'empty_response' });
         } else {
-          const assistantMsg = store.addMessage(projectId, 'assistant', { kind: 'assistant', text: finalText, steps, usage, model: model || config.model, durationMs: Date.now() - startedAt });
-          send({ type: 'done', message: assistantMsg.id, text: finalText, usage, model: model || config.model, files: store.listFiles(projectId).map((f) => f.path), snapshots: store.listSnapshots(projectId) });
+          const assistantMsg = store.addMessage(projectId, 'assistant', { kind: 'assistant', text: finalText, steps, usage, model: usedModel, durationMs: Date.now() - startedAt, ...(result.timedOut ? { timedOut: true } : {}) });
+          send({ type: 'done', message: assistantMsg.id, text: finalText, usage, model: usedModel, files: store.listFiles(projectId).map((f) => f.path), snapshots: store.listSnapshots(projectId), timedOut: Boolean(result.timedOut) });
         }
       } catch (err) {
-        const msg = err?.name === 'TimeoutError' ? '模型请求超时，请重试' : err.message || '生成失败';
-        store.addMessage(projectId, 'assistant', { kind: 'assistant', text: `❌ ${msg}`, steps, error: true });
-        send({ type: 'error', error: msg });
+        const msg = friendlyModelError(err);
+        const files = store.listFiles(projectId).map((f) => f.path);
+        // If the project is still completely empty, remove it so no empty projects are left behind.
+        const projectRemoved = files.length === 0 && store.listMessages(projectId).length <= 2;
+        if (projectRemoved) {
+          store.deleteProject(projectId);
+          send({ type: 'error', error: msg, projectRemoved: true });
+        } else {
+          store.addMessage(projectId, 'assistant', { kind: 'assistant', text: `❌ ${msg}`, steps, error: true });
+          send({ type: 'error', error: msg, files });
+        }
       } finally {
+        clearInterval(heartbeat);
         activeTurns.delete(projectId);
         if (!res.writableEnded) res.end();
       }
