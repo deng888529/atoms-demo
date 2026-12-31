@@ -40,7 +40,7 @@ Rules:
 # Optional backend logic (isolated server-side sandbox)
 - Most apps only need the frontend. If the user explicitly needs server-side logic (validation rules, aggregation, complex business logic, shared state computed on the server), add a \`server.js\` file in addition to the frontend.
 - \`server.js\` must define a plain async function: \`async function handle(req, env) { ... return somethingJsonSerializable; }\`. No import/export/require, no network, no filesystem, no Node APIs — it runs in an isolated child process (3s timeout, 128MB memory limit).
-- \`req\` is \`{ method: 'POST', action: string, payload: any }\`. \`env.data\` has the same API as \`window.atomsData\` (\`list/get/create/update/remove\`, all return Promises) and works on the SAME persistent data store, so changes are saved automatically. \`env.log(...)\` writes to the sandbox logs.
+- \`req\` is \`{ method: 'POST', action: string, payload: any }\`. \`env.data\` has the same API as \`window.atomsData\` (\`list/get/create/update/remove\`, all return Promises) and works on the SAME persistent data store, so changes are saved automatically. \`env.log(...)\` writes to the sandbox logs. There is NO DOM in the sandbox: never use document, window, localStorage or fetch — use \`env.data\` (or \`atomsData\`, an alias of env.data).
 - The frontend calls it with \`await window.atomsBackend.call('actionName', payloadObject)\` which resolves to whatever \`handle\` returned. Wrap in try/catch.
 - Never put secrets or long-running loops in \`server.js\`.
 
