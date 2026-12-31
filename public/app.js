@@ -22,6 +22,9 @@ const state = {
   pendingAttachments: [],
   codeQuery: '',
   publishBusy: false,
+  sandboxAction: 'default',
+  sandboxPayload: '{}',
+  sandboxResult: null,
 };
 
 async function api(path, options = {}) {
@@ -478,6 +481,12 @@ async function submitChat(prefilled, attachmentsOverride) {
       renderTopbar();
     } else if (ev.type === 'files_written') {
       schedulePreviewReload();
+    } else if (ev.type === 'retry') {
+      const label = ev.code === 'rate_limit' ? '模型限流' : ev.code === 'timeout' ? '模型超时' : '模型响应异常';
+      const secs = Math.max(0.1, Math.round((ev.delayMs || 0) / 100) / 10);
+      thinking.querySelector('span:last-child').textContent = `${label}，${secs} 秒后自动重试（第 ${ev.attempt}/${ev.maxAttempts} 次）…`;
+    } else if (ev.type === 'model_fallback') {
+      thinking.querySelector('span:last-child').textContent = `主模型不可用，已切换备用模型 ${ev.to} 继续…`;
     } else if (ev.type === 'done') {
       state.project.snapshots = ev.snapshots || state.project.snapshots;
       state.project.messages.push({ role: 'assistant', content: { kind: 'assistant', text: ev.text, usage: ev.usage, model: ev.model }, id: ev.message });
@@ -493,6 +502,19 @@ async function submitChat(prefilled, attachmentsOverride) {
       refreshProjects();
     } else if (ev.type === 'error') {
       finishStreaming(assistant, `❌ ${ev.error}`, stepsWrap);
+      if (ev.projectRemoved) {
+        // Nothing was generated: the empty project was cleaned up on the server.
+        state.project = null;
+        state.files = [];
+        state.queue = [];
+        state.sandboxResult = null;
+        refreshProjects().then(() => renderAll()).catch(() => renderAll());
+        toast(ev.error, 5000);
+      } else {
+        // Partial files were kept: refresh so the user sees what was saved.
+        schedulePreviewReload();
+        refreshFilesAndMeta();
+      }
     } else if (ev.type === 'stopped') {
       finishStreaming(assistant, streamingText || '（已停止生成）', stepsWrap);
     }
@@ -603,6 +625,7 @@ function setView(view) {
   if (view === 'history') renderHistoryView();
   if (view === 'code') renderCodeView();
   if (view === 'console') renderConsoleView();
+  if (view === 'sandbox') renderSandboxView();
 }
 
 function setDevice(device) {
@@ -616,6 +639,7 @@ function renderStage() {
   if (state.view === 'data') renderDataView();
   if (state.view === 'history') renderHistoryView();
   if (state.view === 'console') renderConsoleView();
+  if (state.view === 'sandbox') renderSandboxView();
 }
 
 /* ---------- Preview ---------- */
@@ -993,6 +1017,66 @@ function renderConsoleView() {
     renderConsoleView();
   });
   $('#btnResolve').addEventListener('click', resolvePreviewErrors);
+}
+
+/* ---------- Backend sandbox ---------- */
+function formatSandboxResult(res) {
+  const lines = [`${res.ok ? '✓ 成功' : '✗ 失败'} · 耗时 ${res.durationMs}ms（独立子进程，超时/内存受限）`];
+  if (res.error) lines.push(`错误: ${res.error}`);
+  if (res.logs && res.logs.length) lines.push(`日志:\n${res.logs.map((l) => `[${l.level}] ${l.message}`).join('\n')}`);
+  if (res.ok) lines.push(`返回值:\n${JSON.stringify(res.result, null, 2)}`);
+  return lines.join('\n');
+}
+
+function renderSandboxView() {
+  const root = $('#sandboxView');
+  if (!root) return;
+  const hasServer = state.files.some((f) => f.path === 'server.js');
+  const res = state.sandboxResult;
+  root.innerHTML = `
+    <div class="sandbox-head">
+      <div>${hasServer
+        ? '后端逻辑 <b>server.js</b> 在<strong>独立子进程</strong>中执行：node:vm 沙箱（无 process / require / fs / 网络）、3 秒超时、128MB 内存上限；<code>env.data</code> 与前端共享同一份持久化数据。'
+        : '当前项目没有 <b>server.js</b> 后端逻辑文件。让 Agent 生成带服务端逻辑的应用后，可在这里直接运行它的 handle(req, env)。'}</div>
+    </div>
+    <div class="sandbox-form">
+      <label for="sandboxAction">action</label>
+      <input id="sandboxAction" value="${esc(state.sandboxAction)}" placeholder="default" ${hasServer ? '' : 'disabled'}>
+      <label for="sandboxPayload">payload (JSON)</label>
+      <textarea id="sandboxPayload" rows="3" ${hasServer ? '' : 'disabled'}>${esc(state.sandboxPayload)}</textarea>
+      <div><button class="btn-sm primary" id="btnSandboxRun" ${hasServer ? '' : 'disabled'}>▶ 在沙箱中运行</button></div>
+    </div>
+    ${res ? `<div class="sandbox-result ${res.ok ? 'ok' : 'err'}">${esc(formatSandboxResult(res))}</div>` : ''}`;
+  $('#sandboxAction').addEventListener('input', (e) => { state.sandboxAction = e.target.value; });
+  $('#sandboxPayload').addEventListener('input', (e) => { state.sandboxPayload = e.target.value; });
+  $('#btnSandboxRun').addEventListener('click', runSandboxAction);
+}
+
+async function runSandboxAction() {
+  if (!state.project) return;
+  let payload;
+  try {
+    payload = JSON.parse(state.sandboxPayload || 'null');
+  } catch {
+    toast('payload 不是合法的 JSON');
+    return;
+  }
+  state.sandboxAction = ($('#sandboxAction').value || 'default').trim() || 'default';
+  const btn = $('#btnSandboxRun');
+  if (btn) { btn.disabled = true; btn.textContent = '运行中…'; }
+  try {
+    const res = await api(`/api/projects/${state.project.id}/sandbox/run`, {
+      method: 'POST',
+      body: JSON.stringify({ action: state.sandboxAction, payload }),
+    });
+    state.sandboxResult = res;
+    renderSandboxView();
+    if (res.ok) refreshFilesAndMeta();
+  } catch (err) {
+    state.sandboxResult = { ok: false, error: err.message, durationMs: 0, logs: [] };
+    renderSandboxView();
+    toast(err.message);
+  }
 }
 
 function resolvePreviewErrors() {
