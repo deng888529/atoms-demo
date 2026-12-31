@@ -247,6 +247,24 @@ export function openStore(dbFile) {
         .prepare('SELECT collection, COUNT(*) AS count FROM app_data WHERE project_id = ? GROUP BY collection ORDER BY collection')
         .all(projectId);
     },
+    /** Replace a collection with the given records (used to persist sandbox `env.data` mutations). */
+    dataReplaceCollection(projectId, collection, records) {
+      const t = now();
+      const del = db.prepare('DELETE FROM app_data WHERE project_id = ? AND collection = ?');
+      const ins = db.prepare('INSERT INTO app_data (project_id, collection, record_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+      db.exec('BEGIN');
+      try {
+        del.run(projectId, collection);
+        for (const r of records) {
+          ins.run(projectId, collection, r.id, JSON.stringify(r.data || {}), r.created_at || t, r.updated_at || t);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return records.length;
+    },
 
     // ---- publications (Publish / Update / Unpublish) ----
     publishProject(projectId, slug = null) {
