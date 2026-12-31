@@ -266,55 +266,60 @@ export async function runAgentTurn({ store, config, projectId, userMessage, atta
     const candidates = [primaryModel, ...fallbackModels];
     let response = null;
     let lastErr = null;
-    let nudged = false;
-    while (!response) {
-      for (let mi = 0; mi < candidates.length; mi++) {
+    // A project with no files yet MUST get a tool call; free models sometimes answer with a
+    // code dump or an empty completion instead of calling write_files. When that happens,
+    // first nudge the SAME model once ("call write_files now"), and only then fall back to a
+    // backup model — this keeps the primary free model usable instead of leaving an empty project.
+    let nudgeBudget = 2;
+    while (!response && !signal?.aborted) {
+      let advanced = false;
+      for (let mi = 0; mi < candidates.length && !response; mi++) {
         const candidate = candidates[mi];
-        const left = Math.max(5000, deadline - Date.now());
-        try {
-          const resp = await callModel({
-            config: { ...config, model: candidate },
-            system,
-            messages,
-            tools,
-            maxTokens: 8192,
-            timeoutMs: Math.min(config.llmTimeoutMs || 60_000, left),
-            maxAttempts: config.llmMaxAttempts || 4,
-            signal,
-            onRetry: (info) => emit({ type: 'retry', attempt: info.attempt, maxAttempts: info.maxAttempts, delayMs: info.delayMs, code: info.code, message: info.message, model: candidate }),
-          });
+        while (!response) {
+          const left = Math.max(5000, deadline - Date.now());
+          let resp;
+          try {
+            resp = await callModel({
+              config: { ...config, model: candidate },
+              system,
+              messages,
+              tools,
+              maxTokens: 8192,
+              timeoutMs: Math.min(config.llmTimeoutMs || 60_000, left),
+              maxAttempts: config.llmMaxAttempts || 4,
+              signal,
+              onRetry: (info) => emit({ type: 'retry', attempt: info.attempt, maxAttempts: info.maxAttempts, delayMs: info.delayMs, code: info.code, message: info.message, model: candidate }),
+            });
+          } catch (err) {
+            lastErr = err;
+            break;
+          }
           const hasToolUse = (resp.content || []).some((c) => c.type === 'tool_use');
-          // A project with no files yet MUST get a tool call; free models sometimes answer with a
-          // code dump or an empty completion instead of calling write_files. Treat that as a failure
-          // and try the next (backup) model rather than saving an empty project.
           if (!hasToolUse && store.listFiles(projectId).length === 0) {
-            throw new ModelError('模型没有调用工具写入文件', { code: 'no_files', retryable: true });
+            if (nudgeBudget > 0 && Date.now() < deadline - 15_000) {
+              nudgeBudget--;
+              const text = (resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
+              messages.push({ role: 'assistant', content: resp.content?.length ? resp.content : [{ type: 'text', text: text || '好的。' }] });
+              messages.push({ role: 'user', content: '你还没有调用工具写入任何文件。请立即调用 write_files 工具创建完整可运行的应用文件（至少包含 index.html），不要在聊天中粘贴代码。' });
+              emit({ type: 'thinking', step: step + 1 });
+              continue;
+            }
+            lastErr = new ModelError('模型没有调用工具写入文件', { code: 'no_files', retryable: true });
+            break;
           }
           response = resp;
           usedModel = candidate;
           break;
-        } catch (err) {
-          lastErr = err;
-          if (signal?.aborted) break;
-          const canFallback = err?.retryable && mi < candidates.length - 1;
-          if (canFallback) {
-            emit({ type: 'model_fallback', from: candidate, to: candidates[mi + 1], code: err.code });
-            continue;
-          }
-          break;
         }
+        if (response || signal?.aborted) break;
+        if (lastErr?.retryable && mi < candidates.length - 1) {
+          emit({ type: 'model_fallback', from: candidate, to: candidates[mi + 1], code: lastErr.code });
+          continue;
+        }
+        break;
       }
-      if (response || signal?.aborted) break;
-      if (!nudged && lastErr?.code === 'no_files' && Date.now() < deadline - 15_000) {
-        nudged = true;
-        const nudge = '请立即调用 write_files 工具创建完整可运行的应用文件，不要在聊天中粘贴代码。';
-        const lastMsg = messages[messages.length - 1];
-        if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content)) lastMsg.content.push({ type: 'text', text: nudge });
-        else messages.push({ role: 'user', content: nudge });
-        emit({ type: 'thinking', step: step + 1 });
-        continue;
-      }
-      break;
+      advanced = !!response;
+      if (!advanced) break;
     }
     if (!response) {
       if (signal?.aborted) break; // user cancelled mid-request
