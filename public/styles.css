@@ -307,3 +307,12 @@ button { font: inherit; cursor: pointer; }
   .model-select { display: none; }
   .preview-toolbar { flex-wrap: wrap; }
 }
+
+.sandbox-view { width: 100%; max-width: 900px; margin: 0 auto; }
+.sandbox-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--text-2); }
+.sandbox-form { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 12px; }
+.sandbox-form label { font-size: 12px; color: var(--text-3); }
+.sandbox-form input, .sandbox-form textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; color: var(--text); background: var(--panel); outline: none; resize: vertical; }
+.sandbox-result { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 10px 12px; font-family: var(--mono); font-size: 12px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+.sandbox-result.err { border-left: 3px solid var(--err); color: #7f1d1d; }
+.sandbox-result.ok { border-left: 3px solid var(--ok, #16a34a); }
