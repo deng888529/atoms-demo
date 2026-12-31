@@ -32,6 +32,11 @@
 
 也可以直接用 Blueprint 方式：Render 控制台 **New → Blueprint**，选择本仓库，`render.yaml` 会自动创建服务，之后只需补填 `ANTHROPIC_API_KEY`。
 
+### 环境变量补充说明
+
+- `ATOMS_MODEL`：默认 `glm-4-flash`（智谱免费 Flash 模型；免费模型高峰期可能限流/不可用，代码会自动重试并切换 `ATOMS_FALLBACK_MODELS`，智谱端点默认 `glm-4.5-flash,glm-4-flash-250414,glm-4.7-flash`）
+- `ATOMS_FALLBACK_MODELS` / `ATOMS_LLM_TIMEOUT_MS` / `ATOMS_LLM_MAX_ATTEMPTS` / `ATOMS_TURN_TIMEOUT_MS` / `ATOMS_SANDBOX_TIMEOUT_MS`：可选，均有默认值，见 README 环境变量表
+
 ### Render 免费实例注意事项
 
 - 15 分钟无访问会自动休眠，首次访问冷启动约 30–60 秒，属正常现象
