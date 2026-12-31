@@ -86,8 +86,17 @@ async function main() {
   const payload = job.payload === undefined ? null : job.payload;
   const data = job.data && typeof job.data === 'object' ? job.data : {};
 
+  const env = {
+    data: makeDataApi(data),
+    log: (...a) => pushLog('log', a),
+  };
+
   // Only safe, deterministic globals are exposed. No process/require/fs/net/fetch.
+  // `atomsData` / `window.atomsData` are aliases of env.data (same API, same store) so generated
+  // handlers that copy the frontend pattern still work; there is no real DOM or window here.
   const sandbox = {
+    atomsData: env.data,
+    window: { atomsData: env.data },
     console: {
       log: (...a) => pushLog('log', a),
       info: (...a) => pushLog('info', a),
@@ -99,10 +108,6 @@ async function main() {
     queueMicrotask,
   };
   const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
-  const env = {
-    data: makeDataApi(data),
-    log: (...a) => pushLog('log', a),
-  };
 
   const wrapper = `(async () => {\n${code}\n;return typeof handle === 'function' ? handle : null;\n})()`;
   const handleFn = await withTimeout(new vm.Script(wrapper, { filename: 'server.js' }).runInContext(context, { timeout: 1500 }), 2000, 'handler load');
