@@ -37,6 +37,24 @@ before(async () => {
         // first call writes files, but only after being rate limited; simulate persistent 429 for primary
         return reply(429, { error: { message: 'quota' } }, { 'retry-after': '0' });
       }
+      if (body.model === 'lazy-free') {
+        // behaves like glm-4-flash: calls set_project_name, then answers with text only;
+        // only writes files after an explicit nudge message.
+        const msgs = body.messages || [];
+        const nudge = JSON.stringify(msgs[msgs.length - 1] || {}).includes('write_files 工具');
+        if (nudge) {
+          return reply(200, {
+            content: [{ type: 'tool_use', id: 'tu2', name: 'write_files', input: { files: [{ path: 'index.html', content: '<!doctype html><html><body>nudged</body></html>' }] } }],
+            stop_reason: 'tool_use',
+            usage: { input_tokens: 1, output_tokens: 1 },
+          });
+        }
+        const hasToolResult = JSON.stringify(msgs).includes('tool_result');
+        if (!hasToolResult) {
+          return reply(200, { content: [{ type: 'tool_use', id: 'tu1', name: 'set_project_name', input: { name: '懒模型' } }], stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 } });
+        }
+        return reply(200, { content: [{ type: 'text', text: '已完成，请查看。' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } });
+      }
       if (body.model === 'backup-free') {
         const hasToolResult = JSON.stringify(body.messages).includes('tool_result');
         if (!hasToolResult) {
@@ -131,4 +149,14 @@ test('agent falls back to a backup model on persistent rate limit and still writ
   assert.equal(store.getFile(p.id, 'index.html')?.content.includes('ok'), true);
   assert.ok(events.some((e) => e.type === 'model_fallback' && e.from === 'primary-free' && e.to === 'backup-free'));
   assert.ok(events.some((e) => e.type === 'retry' && e.code === 'rate_limit'));
+});
+
+test('agent nudges the same model when it replies without writing files', async () => {
+  calls.length = 0;
+  const p = store.createProject('提醒测试');
+  const config = { ...baseConfig(), model: 'lazy-free', fallbackModels: [], maxIterations: 4, turnTimeoutMs: 30_000 };
+  const result = await runAgentTurn({ store, config, projectId: p.id, userMessage: '做一个页面' });
+  assert.equal(result.model, 'lazy-free');
+  assert.equal(store.getFile(p.id, 'index.html')?.content.includes('nudged'), true);
+  assert.equal(calls.filter((c) => c.model === 'lazy-free').length, 4);
 });
