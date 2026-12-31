@@ -108,6 +108,21 @@ test('sandbox endpoints handle missing handler and unknown project', async () =>
   assert.equal(direct.noHandler, true);
 });
 
+test('sandbox exposes atomsData / window.atomsData aliases of env.data', async () => {
+  const code = `
+const local = window.atomsData;
+async function handle(req, env) {
+  await local.create('notes', { text: 'alias' });
+  return { viaEnv: (await env.data.list('notes')).length };
+}`;
+  const p = store.createProject('别名');
+  store.writeFile(p.id, 'server.js', code);
+  const r = await j('POST', `/api/app/${p.id}/backend/x`, {});
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.viaEnv, 1);
+  assert.equal(store.dataList(p.id, 'notes').length, 1);
+});
+
 test('preview SDK exposes atomsBackend.call', async () => {
   const p = store.createProject('SDK');
   store.writeFile(p.id, 'server.js', HANDLER);
