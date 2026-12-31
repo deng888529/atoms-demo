@@ -87,6 +87,7 @@
               <button class="tab" data-view="data">数据</button>
               <button class="tab" data-view="history">历史</button>
               <button class="tab" data-view="console">控制台<span class="tab-badge hidden" id="consoleBadge">0</span></button>
+              <button class="tab" data-view="sandbox" title="后端沙箱：在独立子进程中运行 server.js 的 handle()">沙箱</button>
             </div>
             <select class="model-select" id="modelSelect" title="选择模型"></select>
             <button class="btn-sm publish-btn" id="btnPublish" title="发布应用，获得公开访问链接">发布</button>
@@ -167,6 +168,9 @@
             </div>
             <div class="view view-console" id="view-console">
               <div class="console-view" id="consoleView"></div>
+            </div>
+            <div class="view view-sandbox" id="view-sandbox">
+              <div class="sandbox-view" id="sandboxView"></div>
             </div>
           </div>
         </div>
